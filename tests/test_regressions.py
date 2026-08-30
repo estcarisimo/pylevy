@@ -365,3 +365,32 @@ def test_table_load_does_not_leak_the_npz_handle():
         warnings.simplefilter("error", ResourceWarning)
         table = levy._read_from_cache("pdf")
     assert isinstance(table, np.ndarray)
+
+
+# --------------------------------------------------------------------------
+# Naming
+# --------------------------------------------------------------------------
+
+
+def test_sampler_has_no_single_letter_locals():
+    """The CMS transform was written in 14 one- and two-letter locals.
+
+    Guard so they do not creep back. Loop indices and comprehension variables
+    are exempt; this only looks at plain assignments.
+    """
+    import ast
+
+    import levy.sampling
+
+    source = open(levy.sampling.__file__).read()
+    tree = ast.parse(source)
+    offenders = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and len(target.id.lstrip("_")) <= 2:
+                    offenders.add(target.id)
+    offenders -= {"pi"}  # np.pi alias, reads fine
+    assert not offenders, "single/double-letter locals in the sampler: {}".format(
+        sorted(offenders)
+    )
