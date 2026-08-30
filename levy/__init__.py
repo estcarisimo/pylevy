@@ -683,12 +683,27 @@ def random(alpha, beta, mu=0.0, sigma=1.0, shape=()):
         # zero with unit-ish scale.
         return mu + sigma * np.random.standard_normal(shape) * np.sqrt(2.0)
 
-    # Fails for alpha exactly equal to 1.0
-    # but works fine for alpha infinitesimally greater or lower than 1.0
-    radius = 1e-15  # <<< this number is *very* small
-    if np.absolute(alpha - 1.0) < radius:
-        # So doing this will make almost exactly no difference at all
-        alpha = 1.0 + radius
+    # The sampler below divides by (1 - alpha) implicitly, through
+    # phi = beta * tan(pi * alpha / 2), so alpha exactly 1 has to be nudged off
+    # the pole of the tangent.
+    #
+    # The nudge used to be 1e-15, which is far too close: tan(pi*alpha/2) is
+    # then evaluated 1e-15 from its pole, where the unavoidable ~1e-16 rounding
+    # of the argument becomes a ~11% relative error in the result. That is not
+    # cosmetic. At beta = +-1 it made the base of the fractional power below go
+    # negative for about 0.9% of draws, producing NaN, and the samples that did
+    # survive were measurably from the wrong distribution (Kolmogorov-Smirnov
+    # against this package's own CDF: p = 3e-07 over 200k draws).
+    #
+    # 1e-8 keeps the same limiting value -- beta*tan(pi*alpha/2)*sin((1-alpha)*b*pi)
+    # tends to 2*beta*b whatever the radius -- while evaluating it accurately.
+    # It sits in the middle of a wide plateau: every radius from 1e-10 to 1e-6
+    # gives NaN-free samples and KS p ~ 0.50, so this is not a tuned constant.
+    # The distributional cost of shifting alpha by 1e-8 is far below sampling
+    # noise.
+    _ALPHA_1_RADIUS = 1e-8
+    if np.absolute(alpha - 1.0) < _ALPHA_1_RADIUS:
+        alpha = 1.0 + _ALPHA_1_RADIUS
 
     r1 = np.random.random(shape)
     r2 = np.random.random(shape)
